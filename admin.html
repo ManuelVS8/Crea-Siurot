@@ -516,6 +516,9 @@ function reiniciar(c){
 }
 
 /* ---------- importar CSV ---------- */
+/* el archivo puede traer el grupo de cada uno (el CSV de Ajedrez Siurot): «4ºA» y «4 A» son la misma clase que «4A» si ya existe */
+const llana=s=>norm(s).replace(/[ºª. ]/g,'');
+function claseArchivo(g){ g=String(g||'').trim(); return listaClases().find(c=>llana(c)===llana(g))||g; }
 function leerCSV(txt){
   txt=txt.replace(/^﻿/,'');
   const lineas=txt.split(/\r?\n/).filter(l=>l.trim());
@@ -523,59 +526,66 @@ function leerCSV(txt){
   const sep=[';','\t',','].map(s=>[s,(lineas[0].match(new RegExp(s==='\t'?'\t':'\\'+s,'g'))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
   const partir=l=>{ const o=[]; let cur='',q=false; for(const ch of l){ if(ch==='"'){ q=!q; continue; } if(ch===sep&&!q){ o.push(cur); cur=''; } else cur+=ch; } o.push(cur); return o.map(s=>s.trim()); };
   let filas=lineas.map(partir);
-  let iN=0,iU=1,iC=2;
+  let iN=0,iU=1,iC=2,iG=-1;
   const cab=filas[0].map(norm);
   if(cab.some(h=>/usuario|user|clave|contrase/.test(h))){
     const f=re=>cab.findIndex(h=>re.test(h));
-    iN=f(/nombre|alumno|name/); iU=f(/usuario|user/); iC=f(/clave|contrase|password/);
+    iN=f(/nombre|alumno|name/); iU=f(/usuario|user/); iC=f(/clave|contrase|password/); iG=f(/^(grupo|clase|curso|group|class)$/);
     if(iN<0) iN=0; filas=filas.slice(1);
   }
-  return filas.map(r=>({nombre:(r[iN]||'').trim(),usuario:norm(r[iU]),clave:norm(r[iC])})).filter(r=>r.nombre||r.usuario);
+  return filas.map(r=>({nombre:(r[iN]||'').trim(),usuario:norm(r[iU]),clave:norm(r[iC]),grupo:iG<0?null:claseArchivo(r[iG])})).filter(r=>r.nombre||r.usuario);
 }
-function revisar(filas,clase){
+function revisar(filas,destino){
   const vistos=new Set();
   return filas.map(r=>{
-    let est='ok',txt='Nuevo';
+    let est='ok',txt='Nuevo'; const clase=r.grupo==null?destino:r.grupo;
     if(!r.nombre){ est='mal'; txt='Falta el nombre'; }
     else if(!USUARIO_OK.test(r.usuario)){ est='mal'; txt='Usuario no válido'; }
     else if(r.clave.length<6){ est='mal'; txt='Clave de menos de 6'; }
+    else if(r.grupo!=null&&!CLASE_OK.test(clase)){ est='mal'; txt=clase?'Grupo no válido':'Sin grupo'; }
     else if(vistos.has(r.usuario)){ est='mal'; txt='Repetido en el archivo'; }
     else { const ex=usuarioExiste(r.usuario); if(ex){ est='av'; txt=ex[1].clase===clase?'Ya está en esta clase':'Ya existe en '+ex[1].clase; } }
     vistos.add(r.usuario);
-    return Object.assign({},r,{est,txt});
+    return Object.assign({},r,{clase,est,txt});
   });
 }
 function importar(c){
   modal({titulo:'Importar alumnado desde CSV',cancelable:true,html:`
-    <p class="ayuda">Formato: <b>Nombre;usuario;clave</b> (el mismo CSV de Código Siurot). La primera fila puede ser la cabecera.</p>
-    ${selectorClases('ic',c,'Clase de destino')}
+    <p class="ayuda">Formato: <b>Nombre;usuario;clave</b> (el de Código Siurot) o el CSV de Ajedrez Siurot, que ya trae los grupos.</p>
+    <div id="idest">${selectorClases('ic',c,'Clase de destino')}</div>
     <div class="campo"><label for="if">Archivo CSV</label><input id="if" type="file" accept=".csv,text/csv,.txt"></div>
-    <div id="iprev"></div><div class="progreso" hidden id="ip"><i></i></div><div class="log" hidden id="ilog"></div>`,
+    <div id="igr" class="fila" style="flex-wrap:wrap;gap:8px;margin:0 0 10px"></div><div id="iprev"></div><div class="progreso" hidden id="ip"><i></i></div><div class="log" hidden id="ilog"></div>`,
     botones:[{txt:'Cerrar',cls:'btn-gris'},{txt:'Dar de alta',cls:'btn-ok',id:'iok',mantener:true,fn:()=>ejecutarImport()}]});
   activarSelector('ic'); $('#iok').disabled=true;
-  let filas=[];
+  let filas=[], elegidos=new Set(), conGrupo=false;
+  const grupos=()=>{ conGrupo=filas.some(x=>x.grupo!=null); $('#idest').hidden=conGrupo; elegidos=new Set();
+    const n={}; if(conGrupo) filas.forEach(x=>n[x.grupo]=(n[x.grupo]||0)+1);
+    const l=Object.keys(n).sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+    l.forEach(g=>{ if(c&&l.includes(c)?g===c:!/^(gm|admin|)$/.test(norm(g))) elegidos.add(g); });
+    $('#igr').innerHTML=l.map((g,i)=>`<label style="display:inline-flex;align-items:center;gap:6px;border:2px solid #d9d2ff;border-radius:12px;padding:6px 10px;cursor:pointer"><input type="checkbox" style="width:18px;height:18px;margin:0" data-g="${i}"${elegidos.has(g)?' checked':''}><b>${esc(g||'Sin grupo')}</b> ${n[g]}</label>`).join('');
+    $('#igr').onchange=e=>{ const g=l[e.target.dataset.g]; e.target.checked?elegidos.add(g):elegidos.delete(g); repintar(); }; };
   const repintar=()=>{
-    const clase=leerSelector('ic'); const r=revisar(filas,clase); IMP.filas=r;
+    const clase=leerSelector('ic'); const r=revisar(conGrupo?filas.filter(x=>elegidos.has(x.grupo)):filas,clase); IMP.filas=r; IMP.conGrupo=conGrupo;
     const nuevos=r.filter(x=>x.est==='ok').length, libres=LIMITE_HORA-D.creadasHora.filter(t=>Date.now()-t<3600e3).length;
-    $('#iprev').innerHTML=filas.length?`<div class="prev"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Clave</th><th>Estado</th></tr></thead><tbody>${r.map(x=>`<tr><td>${esc(x.nombre)}</td><td>${esc(x.usuario)}</td><td>${esc(x.clave)}</td><td class="est-${x.est}">${esc(x.txt)}</td></tr>`).join('')}</tbody></table></div>
+    $('#iprev').innerHTML=filas.length?`<div class="prev"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Clave</th>${conGrupo?'<th>Clase</th>':''}<th>Estado</th></tr></thead><tbody>${r.map(x=>`<tr><td>${esc(x.nombre)}</td><td>${esc(x.usuario)}</td><td>${esc(x.clave)}</td>${conGrupo?`<td>${esc(x.clase)}</td>`:''}<td class="est-${x.est}">${esc(x.txt)}</td></tr>`).join('')}</tbody></table></div>
       <p><b>${nuevos}</b> nuevos · ${r.filter(x=>x.est==='av').length} ya existen (se saltan) · ${r.filter(x=>x.est==='mal').length} con errores (se saltan).</p>
       ${nuevos>libres?`<div class="aviso">Firebase permite unas ${LIMITE_HORA} cuentas nuevas por hora. Se crearán las primeras; si se frena, espera un rato y vuelve a importar el mismo archivo: los ya creados se saltan.</div>`:''}`:'';
-    $('#iok').disabled=!nuevos||!CLASE_OK.test(clase);
+    $('#iok').disabled=!nuevos||!conGrupo&&!CLASE_OK.test(clase);
     $('#iok').textContent='Dar de alta '+(nuevos||'');
   };
-  $('#if').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; let t=await f.text(); if(t.includes('�')){ t=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); } filas=leerCSV(t); if(!filas.length) toast('El archivo está vacío o no se entiende',true); repintar(); };
+  $('#if').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; let t=await f.text(); if(t.includes('�')){ t=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); } filas=leerCSV(t); if(!filas.length) toast('El archivo está vacío o no se entiende',true); grupos(); repintar(); };
   $('#ic').addEventListener('change',repintar); $('#ic-t').addEventListener('input',repintar);
 }
 const IMP={filas:[],enMarcha:false};
 async function ejecutarImport(){
   if(IMP.enMarcha) return;
-  const clase=leerSelector('ic'); if(!CLASE_OK.test(clase)){ toast('Elige o escribe una clase válida',true); return; }
+  const clase=leerSelector('ic'); if(!IMP.conGrupo&&!CLASE_OK.test(clase)){ toast('Elige o escribe una clase válida',true); return; }
   const lista=IMP.filas.filter(x=>x.est==='ok'); if(!lista.length) return;
-  IMP.enMarcha=true; modalCancel=false; $('#iok').disabled=true; $('#ip').hidden=false; $('#ilog').hidden=false;
+  IMP.enMarcha=true; modalCancel=false; $('#igr').querySelectorAll('input').forEach(i=>i.disabled=true); $('#if').disabled=true; $('#iok').disabled=true; $('#ip').hidden=false; $('#ilog').hidden=false;
   const log=t=>{ $('#ilog').insertAdjacentHTML('beforeend','<div>'+t+'</div>'); $('#ilog').scrollTop=1e6; };
   let hechos=0, err=0, parado=false;
   for(const r of lista){
-    try{ const res=await alta({nombre:r.nombre,usuario:r.usuario,clave:r.clave,clase});
+    try{ const res=await alta({nombre:r.nombre,usuario:r.usuario,clave:r.clave,clase:r.clase});
       log(res.estado==='ya'?'⏭ '+esc(r.usuario)+' ya existía':'✅ '+esc(r.usuario)+(res.estado==='recuperado'?' (cuenta recuperada)':'')); hechos++; }
     catch(e){ err++; log('❌ '+esc(r.usuario)+': '+esc(errorTexto(e)));
       if(/too-many-requests|quota/.test(e.code||'')){ parado=true; log('<b>Firebase ha frenado las altas. Espera un rato y vuelve a importar el mismo archivo.</b>'); break; } }
@@ -583,8 +593,10 @@ async function ejecutarImport(){
     await espera(150);
   }
   IMP.enMarcha=false; modalCancel=true;
-  $('#iok').outerHTML='<button class="btn btn-pri" id="ifin">Ver la clase</button>';
-  $('#ifin').onclick=()=>ir('clase',{c:clase},act.p==='clase');
+  $('#igr').querySelectorAll('input').forEach(i=>i.disabled=true);
+  const cl=[...new Set(lista.map(x=>x.clase))];
+  $('#iok').outerHTML='<button class="btn btn-pri" id="ifin">'+(cl.length>1?'Ver las clases':'Ver la clase')+'</button>';
+  $('#ifin').onclick=()=>cl.length>1?ir('panel',{},act.p==='panel'):ir('clase',{c:cl[0]},act.p==='clase');
   toast(parado?'Importación pausada: '+hechos+' creados':'Importación terminada: '+hechos+' de '+lista.length);
 }
 
