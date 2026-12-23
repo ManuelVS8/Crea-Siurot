@@ -551,7 +551,9 @@ const APP = {
   lema:{es:'Inventa tus historias y juegos',en:'Make your own stories and games',ar:'صاوب القصص والألعاب ديالك'},
   descripcion:{es:'Crea historias y juegos con bloques. CEIP Manuel Siurot.',en:'Create stories and games with blocks.',ar:'صاوب قصص وألعاب بالكتل.'},
   frases:[{es:'¡Hola! ¿Qué inventamos hoy?',en:'Hi! What shall we make today?',ar:'سلام! شنو غادي نصاوبو اليوم؟'},{es:'¡Prueba, falla y vuelve a probar!',en:'Try, fail and try again!',ar:'جرب، غلط وعاود جرب!'},{es:'¡Ponme bloques! 🧩',en:'Give me blocks! 🧩',ar:'زيد ليا الكتل! 🧩'}],
-  usuarios:true, firebase:{apiKey:'AIzaSyDfbEd-_bMLm_b4p85cmbS-XKpG9yUvHD4',authDomain:'crea-siurot.firebaseapp.com',projectId:'crea-siurot',storageBucket:'crea-siurot.firebasestorage.app',messagingSenderId:'204598121457',appId:'1:204598121457:web:3b9f53997a7fe2f9362a50'}, admins:['H69ittQFtze4sK7YT5VSml5jHKN2','Qv8l53gODoeQAotK2I0xzu4HpjV2'], superadmins:['H69ittQFtze4sK7YT5VSml5jHKN2','Qv8l53gODoeQAotK2I0xzu4HpjV2'],
+  usuarios:true, firebase:{apiKey:'AIzaSyC1zofo3VKHEBFka7N6XuiiBu4q1d4Zh5I',authDomain:'biblioteca-siurot.firebaseapp.com',projectId:'biblioteca-siurot'},
+  /* mismas cuentas y mismos maestros que Biblioteca Siurot */
+  prestadas:{app:'Biblioteca Siurot',dominio:'ajedrez-siurot.app',prog:'crea_alumnos',dueno:'manuelvsanchez@gmail.com',google:'836279800383-jlvrhrg3hbfe588ta193fpln5k5s0cvo.apps.googleusercontent.com'},
   alEntrar(){ return bajaP(); }, alSalir(){ return subeP(); },
   secciones:[], principal:'menu', textos:{jugar:['Crear','Create','يالله نصاوبو']}
 };
@@ -810,7 +812,7 @@ const dibP=p=>`<img src="${imgP(p).src}" alt=""><span>${esc(p.tipo?nomPe(p):T(PE
 /* ---------- pantallas ---------- */
 /* ---------- nube: los proyectos se suben de vez en cuando (al salir del editor, al esconder la app o cada minuto), no en cada cambio ---------- */
 let tSube=0, subiendo=false;
-const refP=(us,id)=>FB.db.doc('proyectos/'+us.uid+'_'+id);
+const refP=(us,id)=>FB.db.doc('crea_proyectos/'+us.uid+'_'+id);
 function programaSube(ms){ if(!S.user) return; nube='pend'; pintarNube(); clearTimeout(tSube); tSube=setTimeout(subeP,ms); }
 async function subeP(){ const us=S.user; if(!us||!iniciarFirebase()||subiendo) return; clearTimeout(tSube); subiendo=true; const k='proyectos:u:'+us.usuario, kb='borrados:u:'+us.usuario; let mal=false;
   try{ for(const id of leerJSON(kb,[])){ await refP(us,id).delete(); escribirJSON(kb,leerJSON(kb,[]).filter(x=>x!==id)); }
@@ -820,13 +822,13 @@ async function subeP(){ const us=S.user; if(!us||!iniciarFirebase()||subiendo) r
   }catch(e){ mal=true; console.warn('No se han podido subir los proyectos',e&&e.code||e); } finally{ subiendo=false; }
   if(S.user===us){ const queda=leerJSON(k,[]).some(p=>p.suc); nube=mal?'err':queda?'pend':'ok'; pintarNube(); if(mal||queda){ clearTimeout(tSube); tSube=setTimeout(subeP,mal?30000:60000); } } }
 const deNube=d=>{ try{ return sanea(Object.assign(JSON.parse(d.datos),{id:d.id,nom:d.nom,niv:d.niv,t:d.t,est:d.est})); }catch(e){ return null; } };
-async function bajaP(){ const us=S.user; try{ const q=await FB.db.collection('proyectos').where('uid','==',us.uid).get(), b=leerJSON('borrados:'+clavePerfil(),[]), l=lista(), sin=new Set(); q.docs.forEach(d=>{ const p=deNube(d.data()); if(!p||b.includes(p.id)) return; sin.add(p.id); const i=l.findIndex(x=>x.id===p.id); if(i<0) l.push(p); else if(p.t>=l[i].t) l[i]=p; });
+async function bajaP(){ const us=S.user; try{ const q=await FB.db.collection('crea_proyectos').where('uid','==',us.uid).get(), b=leerJSON('borrados:'+clavePerfil(),[]), l=lista(), sin=new Set(); q.docs.forEach(d=>{ const p=deNube(d.data()); if(!p||b.includes(p.id)) return; sin.add(p.id); const i=l.findIndex(x=>x.id===p.id); if(i<0) l.push(p); else if(p.t>=l[i].t) l[i]=p; });
     const r=l.filter(p=>p.suc||sin.has(p.id)).sort((a,b)=>b.t-a.t); if(S.user===us) guardaLista(r); if(r.some(p=>p.suc)||b.length) programaSube(1500); }catch(e){ console.warn('Proyectos de la nube:',e&&e.code||e); } }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') subeP(); }); window.addEventListener('online',()=>subeP());
 async function enviaP(id){ const l=lista(), p=l.find(x=>x.id===id); if(!p||!S.user) return; p.est='enviado'; p.suc=true; p.t=Date.now(); guardaLista(l); await subeP(); const ok=!lista().find(x=>x.id===id).suc; SND.fx(ok?'logro':'error'); toast(T(ok?X.enviado:X.noEnviado)); if(act.p==='menu') pintarPantalla(act); }
 /* ---------- galería: solo lo que ha aprobado un maestro ---------- */
 let GAL=null, tGal=0;
-async function cargaGal(){ if(GAL&&Date.now()-tGal<120000) return GAL; if(!iniciarFirebase()) throw new Error('sin_firebase'); const q=await FB.db.collection('galeria').orderBy('t','desc').limit(24).get(); GAL=q.docs.map(d=>{ const x=d.data(), p=deNube(x); if(p){ p.gid=d.id; p.u=String(x.u||''); p.c=String(x.c||''); } return p; }).filter(Boolean); tGal=Date.now(); return GAL; }
+async function cargaGal(){ if(GAL&&Date.now()-tGal<120000) return GAL; if(!iniciarFirebase()) throw new Error('sin_firebase'); const q=await FB.db.collection('crea_galeria').orderBy('t','desc').limit(24).get(); GAL=q.docs.map(d=>{ const x=d.data(), p=deNube(x); if(p){ p.gid=d.id; p.u=String(x.u||''); p.c=String(x.c||''); } return p; }).filter(Boolean); tGal=Date.now(); return GAL; }
 /* ---------- dibujo propio ---------- */
 const DIB={tr:[],color:'#ff5a5f',g:14,goma:false}, COLD=['#1f1b4d','#ffffff','#ff5a5f','#ff8a3d','#ffd43b','#4ccf5c','#22c7b8','#3b9bff','#8b6bff','#ff6fb5','#8b5a2b','#f4c39a'];
 function trazo(c,t){ if(t.vacia){ c.clearRect(0,0,320,320); return; } c.save(); c.globalCompositeOperation=t.goma?'destination-out':'source-over'; c.strokeStyle=c.fillStyle=t.color||'#000'; c.lineWidth=t.g; c.lineCap=c.lineJoin='round'; c.beginPath(); const p=t.p; if(p.length<2){ c.arc(p[0][0],p[0][1],t.g/2,0,7); c.fill(); } else { c.moveTo(...p[0]); for(let i=1;i<p.length-1;i++) c.quadraticCurveTo(p[i][0],p[i][1],(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2); c.lineTo(...p[p.length-1]); c.stroke(); } c.restore(); }
@@ -1024,14 +1026,16 @@ function iniciarFirebase(){
   }catch(e){ console.warn('Firebase no disponible',e); FB=null; }
   return FB;
 }
-const correo = x => x+'@'+APP.firebase.projectId+'.firebaseapp.com';
+/* APP.prestadas={dominio,prog}: usa las cuentas de otra app del cole (users/{uid}: alias, nombre, grupo) en su mismo proyecto Firebase; el progreso va en la colección «prog» */
+const PREST = APP.prestadas||null;
+const correo = x => x+'@'+(PREST?PREST.dominio:APP.firebase.projectId+'.firebaseapp.com');
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
 let hofCache={};
 function publicoDe(us,prog){ const o={u:us.usuario,c:us.clase,t:TS()}; for(const m of SECC){ const p=prog[m.id]; o['e'+m.id]=p.s.reduce((a,b)=>a+b,0); o['r'+m.id]=p.r; } return o; }
 async function cargarAlumno(user){
-  const d=await FB.db.doc('alumnos/'+user.uid).get();
+  const [d,dp]=await Promise.all([FB.db.doc((PREST?'users/':'alumnos/')+user.uid).get(),PREST?FB.db.doc(PREST.prog+'/'+user.uid).get():null]);
   if(!d.exists){ await FB.auth.signOut().catch(()=>{}); return false; }
-  const a=d.data();
+  const a=PREST?Object.assign({usuario:d.data().alias,nombre:d.data().nombre,clase:d.data().grupo||''},dp.exists?dp.data():{}):d.data();
   S.user={uid:user.uid,usuario:a.usuario,nombre:a.nombre||a.usuario,clase:a.clase};
   cargarPerfil();
   const rv=a.rv||0; if((S.rv||0)!==rv){ S.prog=normalizarProg({}); S.extra=normExtra(); S.rv=rv; }   // el maestro reinició el progreso
@@ -1050,16 +1054,17 @@ async function sincronizar(){
   sincronizando=true; const prog=paquete(), foto=JSON.stringify(prog);
   const hecho=()=>{ if(JSON.stringify(paquete())===foto){ S.pend=false; nube='ok'; } else { S.pend=true; nube='pend'; clearTimeout(tSync); tSync=setTimeout(sincronizar,3000); } guardarPerfil(); pintarNube(); };
   try{
+    if(PREST){ await FB.db.doc(PREST.prog+'/'+us.uid).set({prog,act:TS()}); if(S.user===us) hecho(); return; }
     const b=FB.db.batch();
     b.update(FB.db.doc('alumnos/'+us.uid),{prog,act:TS()}); b.set(FB.db.doc('publico/'+us.uid),publicoDe(us,prog)); await b.commit();
     hofCache={}; if(S.user===us) hecho();
   }catch(e){
     if(S.user!==us) return;
     if(e&&e.code==='permission-denied'){
-      let existe=true; try{ existe=(await FB.db.doc('alumnos/'+us.uid).get()).exists; }catch(e2){ existe=!(e2&&e2.code==='permission-denied'); }
+      let existe=true; try{ existe=(await FB.db.doc((PREST?'users/':'alumnos/')+us.uid).get()).exists; }catch(e2){ existe=!(e2&&e2.code==='permission-denied'); }
       if(S.user!==us) return;
       if(!existe){ cerrarSesion(); ir('home',{},true); toast(u('cuentaNo')); return; }
-      try{ await FB.db.doc('alumnos/'+us.uid).update({prog,act:TS()}); console.warn('Salón de la fama no guardado: revisa que las reglas de Firestore estén publicadas.',e); if(S.user===us) hecho(); return; }catch(e3){ if(S.user!==us) return; }
+      if(!PREST) try{ await FB.db.doc('alumnos/'+us.uid).update({prog,act:TS()}); console.warn('Salón de la fama no guardado: revisa que las reglas de Firestore estén publicadas.',e); if(S.user===us) hecho(); return; }catch(e3){ if(S.user!==us) return; }
     }
     nube='err'; pintarNube(); clearTimeout(tSync); tSync=setTimeout(sincronizar,30000);
   } finally { sincronizando=false; }
