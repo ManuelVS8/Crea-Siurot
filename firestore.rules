@@ -4,11 +4,11 @@ service cloud.firestore {
 
     // Administradores (UID de Authentication > Usuarios)
     function esAdmin() {
-      return request.auth != null && request.auth.uid in ['PON-AQUI-EL-UID'];
+      return request.auth != null && request.auth.uid in ['H69ittQFtze4sK7YT5VSml5jHKN2', 'Qv8l53gODoeQAotK2I0xzu4HpjV2'];
     }
     // Superadministradores: borrar clases, reiniciar progreso y renombrar/pasar de curso
     function esSuper() {
-      return request.auth != null && request.auth.uid in ['PON-AQUI-EL-UID'];
+      return request.auth != null && request.auth.uid in ['H69ittQFtze4sK7YT5VSml5jHKN2', 'Qv8l53gODoeQAotK2I0xzu4HpjV2'];
     }
     function soyYo(uid) {
       return request.auth != null && request.auth.uid == uid;
