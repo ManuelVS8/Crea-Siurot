@@ -1,0 +1,83 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Administradores (UID de Authentication > Usuarios)
+    function esAdmin() {
+      return request.auth != null && request.auth.uid in ['PON-AQUI-EL-UID'];
+    }
+    // Superadministradores: borrar clases, reiniciar progreso y renombrar/pasar de curso
+    function esSuper() {
+      return request.auth != null && request.auth.uid in ['PON-AQUI-EL-UID'];
+    }
+    function soyYo(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function ficha(uid) {
+      return get(/databases/$(database)/documents/alumnos/$(uid)).data;
+    }
+    // número entero entre 0 y max (o que no exista)
+    function num(d, k, max) {
+      return !(k in d) || (d[k] is int && d[k] >= 0 && d[k] <= max);
+    }
+    function puntosOk(d) {
+      return true;
+    }
+
+    // Clases y claves: solo el administrador
+    match /clases/{id}  {
+      allow read, create, update: if esAdmin();
+      allow delete: if esSuper();
+    }
+    match /claves/{uid} { allow read, write: if esAdmin(); }
+
+    // Ficha privada de cada alumno (nombre, clase y progreso)
+    match /alumnos/{uid} {
+      allow read: if esAdmin() || soyYo(uid);
+      allow create, delete: if esAdmin();
+      // Un admin normal no puede cambiar 'rv' (eso es el reinicio de progreso): solo el superadmin
+      allow update: if esSuper()
+        || (esAdmin() && request.resource.data.get('rv', 0) == resource.data.get('rv', 0))
+        || (soyYo(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prog', 'act'])
+        && request.resource.data.prog is map && request.resource.data.prog.size() <= 40);
+    }
+
+    // Puntuaciones públicas del Salón de la fama (solo usuario y clase, sin nombres reales)
+    match /publico/{uid} {
+      allow read: if true;
+      allow delete: if esAdmin();
+      allow create, update: if esAdmin() || (soyYo(uid)
+        && request.resource.data.keys().hasOnly(['u','c','t'])
+        && request.resource.data.u == ficha(uid).usuario
+        && request.resource.data.c == ficha(uid).clase
+        && request.resource.data.t == request.time
+        && puntosOk(request.resource.data));
+    }
+
+    // Proyectos del alumnado: cada uno ve, guarda y borra solo los suyos; el maestro los ve todos
+    match /proyectos/{id} {
+      allow read: if esAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow delete: if esAdmin() || (request.auth != null && id.matches(request.auth.uid + '_.*'));
+      allow create, update: if esAdmin() || (request.auth != null && id.matches(request.auth.uid + '_[A-Za-z0-9]+')
+        && request.resource.data.keys().hasOnly(['uid','u','c','id','nom','niv','t','est','datos'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.u == ficha(request.auth.uid).usuario
+        && request.resource.data.c == ficha(request.auth.uid).clase
+        && request.resource.data.id is string && request.resource.data.id.size() <= 40
+        && request.resource.data.nom is string && request.resource.data.nom.size() <= 30
+        && request.resource.data.niv in [1, 2, 3]
+        && request.resource.data.t is int
+        && request.resource.data.est in ['privado', 'enviado']
+        && request.resource.data.datos is string && request.resource.data.datos.size() <= 260000);
+    }
+    // Galería: la ve todo el mundo, pero solo publica un maestro
+    match /galeria/{id} {
+      allow read: if true;
+      allow write: if esAdmin();
+    }
+
+    // Todo lo demás, cerrado
+    match /{todo=**} { allow read, write: if false; }
+  }
+}
